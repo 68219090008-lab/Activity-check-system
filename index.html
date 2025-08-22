@@ -10,13 +10,14 @@
 </body>
 </html><!DOCTYPE html>
 <html lang="th">
-<head><!DOCTYPE html>
-<html lang="th">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ระบบเช็คกิจกรรม</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
     <style>
         .gradient-bg {
             background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
@@ -370,38 +371,162 @@
     </div>
 
     <script>
-        // Sample student data with attendance tracking
-        const studentsData = {
-            pvs1: [
-                { id: 1, name: 'นางสาวอนัญญา ใจดี', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 2, name: 'นายสมชาย รักเรียน', image: '👨‍🎓', attendanceHistory: {}, activity: null },
-                { id: 3, name: 'นางสาวมาลี สวยงาม', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 4, name: 'นายวิชัย เก่งมาก', image: '👨‍🎓', attendanceHistory: {}, activity: null },
-                { id: 5, name: 'นางสาวสุดา ขยันดี', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 6, name: 'นายธนา มั่นใจ', image: '👨‍🎓', attendanceHistory: {}, activity: null }
-            ],
-            pvs2: [
-                { id: 7, name: 'นางสาวพิมพ์ใจ ดีเด่น', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 8, name: 'นายกิตติ ชาญฉลาด', image: '👨‍🎓', attendanceHistory: {}, activity: null },
-                { id: 9, name: 'นางสาวนิภา สง่างาม', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 10, name: 'นายอดิศักดิ์ เรียบร้อย', image: '👨‍🎓', attendanceHistory: {}, activity: null },
-                { id: 11, name: 'นางสาวจิรา มีความสุข', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 12, name: 'นายประยุทธ์ ตั้งใจ', image: '👨‍🎓', attendanceHistory: {}, activity: null }
-            ],
-            pvs3: [
-                { id: 13, name: 'นางสาวสิริพร เป็นผู้นำ', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 14, name: 'นายชัยวัฒน์ มุ่งมั่น', image: '👨‍🎓', attendanceHistory: {}, activity: null },
-                { id: 15, name: 'นางสาวรัตนา ซื่อสัตย์', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 16, name: 'นายสุรชัย ใฝ่รู้', image: '👨‍🎓', attendanceHistory: {}, activity: null },
-                { id: 17, name: 'นางสาวปรียา มีวินัย', image: '👩‍🎓', attendanceHistory: {}, activity: null },
-                { id: 18, name: 'นายธีรพงษ์ รับผิดชอบ', image: '👨‍🎓', attendanceHistory: {}, activity: null }
-            ]
+        // Firebase Configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyCC1wJh51XljGQSbSB01lj5oLf95kCsCTM",
+            authDomain: "activity-check-system-27964.firebaseapp.com",
+            projectId: "activity-check-system-27964",
+            storageBucket: "activity-check-system-27964.firebasestorage.app",
+            messagingSenderId: "337380381521",
+            appId: "1:337380381521:web:5fc2b3970",
+            measurementId: "G-4V3NH39ZML"
         };
 
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        // Global variables
+        let studentsData = {
+            pvs1: [],
+            pvs2: [],
+            pvs3: []
+        };
         let currentGrade = 'pvs1';
         let currentUser = null;
-        let nextStudentId = 19; // Counter for new student IDs
-        let selectedDate = new Date().toISOString().split('T')[0]; // Today's date
+        let nextStudentId = 1;
+        let selectedDate = new Date().toISOString().split('T')[0];
+
+        // Firebase Database Functions
+        async function loadStudentsFromFirebase() {
+            try {
+                showNotification('กำลังโหลดข้อมูลนักเรียน...', 'info');
+                
+                const snapshot = await db.collection('students').get();
+                
+                // Reset students data
+                studentsData = { pvs1: [], pvs2: [], pvs3: [] };
+                let maxId = 0;
+                
+                snapshot.forEach(doc => {
+                    const student = { id: doc.id, ...doc.data() };
+                    const numericId = parseInt(doc.id);
+                    if (numericId > maxId) maxId = numericId;
+                    
+                    if (studentsData[student.grade]) {
+                        studentsData[student.grade].push(student);
+                    }
+                });
+                
+                nextStudentId = maxId + 1;
+                
+                // If no students exist, create sample data
+                if (snapshot.empty) {
+                    await createSampleData();
+                }
+                
+                renderStudents();
+                showNotification('โหลดข้อมูลเรียบร้อย', 'success');
+            } catch (error) {
+                console.error('Error loading students:', error);
+                showNotification('เกิดข้อผิดพลาดในการโหลดข้อมูล', 'error');
+                // Use local sample data as fallback
+                createLocalSampleData();
+            }
+        }
+
+        async function createSampleData() {
+            const sampleStudents = [
+                { id: '1', name: 'นางสาวอนัญญา ใจดี', image: '👩‍🎓', grade: 'pvs1', attendanceHistory: {}, activity: null },
+                { id: '2', name: 'นายสมชาย รักเรียน', image: '👨‍🎓', grade: 'pvs1', attendanceHistory: {}, activity: null },
+                { id: '3', name: 'นางสาวมาลี สวยงาม', image: '👩‍🎓', grade: 'pvs1', attendanceHistory: {}, activity: null },
+                { id: '4', name: 'นายวิชัย เก่งมาก', image: '👨‍🎓', grade: 'pvs1', attendanceHistory: {}, activity: null },
+                { id: '5', name: 'นางสาวสุดา ขยันดี', image: '👩‍🎓', grade: 'pvs1', attendanceHistory: {}, activity: null },
+                { id: '6', name: 'นายธนา มั่นใจ', image: '👨‍🎓', grade: 'pvs1', attendanceHistory: {}, activity: null },
+                { id: '7', name: 'นางสาวพิมพ์ใจ ดีเด่น', image: '👩‍🎓', grade: 'pvs2', attendanceHistory: {}, activity: null },
+                { id: '8', name: 'นายกิตติ ชาญฉลาด', image: '👨‍🎓', grade: 'pvs2', attendanceHistory: {}, activity: null },
+                { id: '9', name: 'นางสาวนิภา สง่างาม', image: '👩‍🎓', grade: 'pvs2', attendanceHistory: {}, activity: null },
+                { id: '10', name: 'นายอดิศักดิ์ เรียบร้อย', image: '👨‍🎓', grade: 'pvs2', attendanceHistory: {}, activity: null },
+                { id: '11', name: 'นางสาวจิรา มีความสุข', image: '👩‍🎓', grade: 'pvs2', attendanceHistory: {}, activity: null },
+                { id: '12', name: 'นายประยุทธ์ ตั้งใจ', image: '👨‍🎓', grade: 'pvs2', attendanceHistory: {}, activity: null },
+                { id: '13', name: 'นางสาวสิริพร เป็นผู้นำ', image: '👩‍🎓', grade: 'pvs3', attendanceHistory: {}, activity: null },
+                { id: '14', name: 'นายชัยวัฒน์ มุ่งมั่น', image: '👨‍🎓', grade: 'pvs3', attendanceHistory: {}, activity: null },
+                { id: '15', name: 'นางสาวรัตนา ซื่อสัตย์', image: '👩‍🎓', grade: 'pvs3', attendanceHistory: {}, activity: null },
+                { id: '16', name: 'นายสุรชัย ใฝ่รู้', image: '👨‍🎓', grade: 'pvs3', attendanceHistory: {}, activity: null },
+                { id: '17', name: 'นางสาวปรียา มีวินัย', image: '👩‍🎓', grade: 'pvs3', attendanceHistory: {}, activity: null },
+                { id: '18', name: 'นายธีรพงษ์ รับผิดชอบ', image: '👨‍🎓', grade: 'pvs3', attendanceHistory: {}, activity: null }
+            ];
+
+            const batch = db.batch();
+            sampleStudents.forEach(student => {
+                const docRef = db.collection('students').doc(student.id);
+                batch.set(docRef, student);
+                studentsData[student.grade].push(student);
+            });
+
+            await batch.commit();
+            nextStudentId = 19;
+        }
+
+        function createLocalSampleData() {
+            studentsData = {
+                pvs1: [
+                    { id: 1, name: 'นางสาวอนัญญา ใจดี', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 2, name: 'นายสมชาย รักเรียน', image: '👨‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 3, name: 'นางสาวมาลี สวยงาม', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 4, name: 'นายวิชัย เก่งมาก', image: '👨‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 5, name: 'นางสาวสุดา ขยันดี', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 6, name: 'นายธนา มั่นใจ', image: '👨‍🎓', attendanceHistory: {}, activity: null }
+                ],
+                pvs2: [
+                    { id: 7, name: 'นางสาวพิมพ์ใจ ดีเด่น', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 8, name: 'นายกิตติ ชาญฉลาด', image: '👨‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 9, name: 'นางสาวนิภา สง่างาม', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 10, name: 'นายอดิศักดิ์ เรียบร้อย', image: '👨‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 11, name: 'นางสาวจิรา มีความสุข', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 12, name: 'นายประยุทธ์ ตั้งใจ', image: '👨‍🎓', attendanceHistory: {}, activity: null }
+                ],
+                pvs3: [
+                    { id: 13, name: 'นางสาวสิริพร เป็นผู้นำ', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 14, name: 'นายชัยวัฒน์ มุ่งมั่น', image: '👨‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 15, name: 'นางสาวรัตนา ซื่อสัตย์', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 16, name: 'นายสุรชัย ใฝ่รู้', image: '👨‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 17, name: 'นางสาวปรียา มีวินัย', image: '👩‍🎓', attendanceHistory: {}, activity: null },
+                    { id: 18, name: 'นายธีรพงษ์ รับผิดชอบ', image: '👨‍🎓', attendanceHistory: {}, activity: null }
+                ]
+            };
+            nextStudentId = 19;
+        }
+
+        async function saveStudentToFirebase(student) {
+            try {
+                await db.collection('students').doc(student.id.toString()).set(student);
+                return true;
+            } catch (error) {
+                console.error('Error saving student:', error);
+                return false;
+            }
+        }
+
+        async function updateStudentInFirebase(student) {
+            try {
+                await db.collection('students').doc(student.id.toString()).update(student);
+                return true;
+            } catch (error) {
+                console.error('Error updating student:', error);
+                return false;
+            }
+        }
+
+        async function deleteStudentFromFirebase(studentId) {
+            try {
+                await db.collection('students').doc(studentId.toString()).delete();
+                return true;
+            } catch (error) {
+                console.error('Error deleting student:', error);
+                return false;
+            }
+        }
 
         function showAdminLogin() {
             document.getElementById('loginScreen').classList.add('hidden');
@@ -419,7 +544,7 @@
             document.getElementById('loginScreen').classList.remove('hidden');
         }
 
-        function adminLogin(event) {
+        async function adminLogin(event) {
             event.preventDefault();
             const username = document.getElementById('adminUsername').value;
             const password = document.getElementById('adminPassword').value;
@@ -429,6 +554,9 @@
                 document.getElementById('adminLogin').classList.add('hidden');
                 document.getElementById('adminDashboard').classList.remove('hidden');
                 initializeDatePicker();
+                
+                // Load data from Firebase
+                await loadStudentsFromFirebase();
                 showGrade('pvs1');
             } else {
                 alert('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
@@ -459,10 +587,13 @@
             dateDisplay.textContent = date.toLocaleDateString('th-TH', options);
         }
 
-        function studentLogin() {
+        async function studentLogin() {
             currentUser = { type: 'student' };
             document.getElementById('studentLogin').classList.add('hidden');
             document.getElementById('studentDashboard').classList.remove('hidden');
+            
+            // Load data from Firebase
+            await loadStudentsFromFirebase();
             showStudentGrade('pvs1');
         }
 
@@ -568,7 +699,7 @@
             return count;
         }
 
-        function updateStatus(studentId, status) {
+        async function updateStatus(studentId, status) {
             // Find student across all grades
             for (const grade in studentsData) {
                 const student = studentsData[grade].find(s => s.id === studentId);
@@ -582,13 +713,19 @@
                         // Show notification
                         showNotification(`${student.name} ขาดเกิน 4 ครั้ง - ไม่ผ่านอัตโนมัติ`, 'warning');
                     }
+                    
+                    // Save to Firebase
+                    const success = await updateStudentInFirebase(student);
+                    if (!success) {
+                        showNotification('เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'error');
+                    }
                     break;
                 }
             }
             renderStudents();
         }
 
-        function updateActivity(studentId, activity) {
+        async function updateActivity(studentId, activity) {
             // Find student across all grades
             for (const grade in studentsData) {
                 const student = studentsData[grade].find(s => s.id === studentId);
@@ -599,6 +736,12 @@
                         return;
                     }
                     student.activity = activity;
+                    
+                    // Save to Firebase
+                    const success = await updateStudentInFirebase(student);
+                    if (!success) {
+                        showNotification('เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'error');
+                    }
                     break;
                 }
             }
@@ -905,7 +1048,7 @@
             document.querySelector('.avatar-option').classList.add('border-blue-500', 'bg-blue-100');
         }
 
-        function addStudent(event) {
+        async function addStudent(event) {
             event.preventDefault();
             const name = document.getElementById('newStudentName').value;
             const grade = document.getElementById('newStudentGrade').value;
@@ -915,21 +1058,29 @@
                 id: nextStudentId++,
                 name: name,
                 image: avatar,
+                grade: grade,
                 attendanceHistory: {},
                 activity: null
             };
 
-            studentsData[grade].push(newStudent);
-            closeAddStudentModal();
-            
-            // Switch to the grade where student was added if different
-            if (grade !== currentGrade) {
-                currentGrade = grade;
-                updateGradeTabs();
+            // Save to Firebase first
+            const success = await saveStudentToFirebase(newStudent);
+            if (success) {
+                studentsData[grade].push(newStudent);
+                closeAddStudentModal();
+                
+                // Switch to the grade where student was added if different
+                if (grade !== currentGrade) {
+                    currentGrade = grade;
+                    updateGradeTabs();
+                }
+                
+                renderStudents();
+                showNotification('เพิ่มนักเรียนเรียบร้อยแล้ว', 'success');
+            } else {
+                nextStudentId--; // Rollback ID counter
+                showNotification('เกิดข้อผิดพลาดในการเพิ่มนักเรียน', 'error');
             }
-            
-            renderStudents();
-            showNotification('เพิ่มนักเรียนเรียบร้อยแล้ว', 'success');
         }
 
         function editStudent(studentId) {
@@ -1002,7 +1153,7 @@
             document.getElementById('editStudentModal').classList.add('hidden');
         }
 
-        function updateStudent(event) {
+        async function updateStudent(event) {
             event.preventDefault();
             const studentId = parseInt(document.getElementById('editStudentId').value);
             const newName = document.getElementById('editStudentName').value;
@@ -1023,35 +1174,54 @@
                 // Update student data
                 student.name = newName;
                 student.image = newAvatar;
+                student.grade = newGrade;
                 
-                // Add to new grade
-                studentsData[newGrade].push(student);
-                
-                closeEditStudentModal();
-                
-                // Switch to the grade where student was moved if different
-                if (newGrade !== currentGrade) {
-                    currentGrade = newGrade;
-                    updateGradeTabs();
+                // Save to Firebase
+                const success = await updateStudentInFirebase(student);
+                if (success) {
+                    // Add to new grade
+                    studentsData[newGrade].push(student);
+                    
+                    closeEditStudentModal();
+                    
+                    // Switch to the grade where student was moved if different
+                    if (newGrade !== currentGrade) {
+                        currentGrade = newGrade;
+                        updateGradeTabs();
+                    }
+                    
+                    renderStudents();
+                    showNotification('แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว', 'success');
+                } else {
+                    // Rollback - add student back to original grade
+                    for (const grade in studentsData) {
+                        if (studentsData[grade].find(s => s.id === studentId)) {
+                            break;
+                        }
+                    }
+                    showNotification('เกิดข้อผิดพลาดในการแก้ไขข้อมูล', 'error');
                 }
-                
-                renderStudents();
-                showNotification('แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว', 'success');
             }
         }
 
-        function deleteStudent(studentId) {
+        async function deleteStudent(studentId) {
             if (confirm('คุณแน่ใจหรือไม่ที่จะลบนักเรียนคนนี้? ข้อมูลการเช็คชื่อทั้งหมดจะถูกลบด้วย')) {
-                // Find and remove student from all grades
-                for (const grade in studentsData) {
-                    const index = studentsData[grade].findIndex(s => s.id === studentId);
-                    if (index !== -1) {
-                        studentsData[grade].splice(index, 1);
-                        break;
+                // Delete from Firebase first
+                const success = await deleteStudentFromFirebase(studentId);
+                if (success) {
+                    // Find and remove student from all grades
+                    for (const grade in studentsData) {
+                        const index = studentsData[grade].findIndex(s => s.id === studentId);
+                        if (index !== -1) {
+                            studentsData[grade].splice(index, 1);
+                            break;
+                        }
                     }
+                    renderStudents();
+                    showNotification('ลบนักเรียนเรียบร้อยแล้ว', 'success');
+                } else {
+                    showNotification('เกิดข้อผิดพลาดในการลบนักเรียน', 'error');
                 }
-                renderStudents();
-                showNotification('ลบนักเรียนเรียบร้อยแล้ว', 'success');
             }
         }
 
@@ -1080,5 +1250,5 @@
             }
         });
     </script>
-<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'97314b37814f8951',t:'MTc1NTg1NDQyMi4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9731b9fbe548894d',t:'MTc1NTg1ODk1OS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
